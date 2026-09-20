@@ -1,0 +1,9 @@
+{
+  "source": "host/cache/jan_ke_tami_pona_o_tawa_kulupu.wav",
+  "source_sha256": "0e0c83a6f6226a404b4f99982b7a0c7d050b047049123a89c0a4c968916ed463",
+  "start_frame": 2544000,
+  "frames": 48000,
+  "rate_hz": 48000,
+  "channel_rule": "stereo mix: (L+R)/2, round toward zero",
+  "pcm_crc32": 1983200262
+}

@@ -1,0 +1,18 @@
+{
+  "source_name": "prokudin_gorsky_emir_bukhara.png",
+  "source_sha256": "8c2a909c6d6c4e91b0fe336d5dd959e9606ffd081a9c55bbdcbb5820ec911828",
+  "source_kind": "png",
+  "source_width": 3307,
+  "source_height": 2859,
+  "source_channels": 3,
+  "scale": 6,
+  "crop_width": 1920,
+  "crop_height": 1440,
+  "crop_x": 693,
+  "crop_y": 709,
+  "width": 320,
+  "height": 240,
+  "format": "rgb565-le",
+  "bytes": 153600,
+  "crc32": 2751770583
+}

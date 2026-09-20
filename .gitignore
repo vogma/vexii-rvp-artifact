@@ -1,0 +1,21 @@
+# software build products
+sw/*/build/
+sw/*/host/.venv/
+sw/*/host/cache/
+sw/*/host/*_host
+sw/*/host/*_host.wav
+sw/*/host/*_host.jpg
+__pycache__/
+# VexiiRiscv dependencies are cloned into ext/ at the pinned commits (see README)
+VexiiRiscv/ext/SpinalHDL/
+VexiiRiscv/ext/NaxSoftware/
+VexiiRiscv/ext/riscv-isa-sim/
+VexiiRiscv/ext/rvls/
+# sbt / simulation products
+VexiiRiscv/target/
+VexiiRiscv/project/target/
+VexiiRiscv/project/project/
+VexiiRiscv/simWorkspace/
+VexiiRiscv/*.v
+VexiiRiscv/*.bin
+VexiiRiscv/soc.h
