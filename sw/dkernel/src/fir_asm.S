@@ -6,7 +6,7 @@
  * shuttled through one physical pair with mv's (see fir_intrinsics.c). A
  * kernel with more than one live accumulator pair has to be written here.
  *
- * WHAT IS BEING SEPARATED. pairprobe (pairprobe_distinct_2026-09-08) measured
+ * WHAT IS BEING SEPARATED. A register-pair microbenchmark measured
  * a bare wmacc stream at 5.33 / 4.25 / 3.75 steady-state cycles/op for one,
  * two and four destination pairs. Those numbers are not a filter speedup:
  * a kernel also pays for loads, the accumulator combine and loop overhead.

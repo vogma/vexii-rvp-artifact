@@ -19,7 +19,7 @@ make -C host golden
   (file: `https://upload.wikimedia.org/wikipedia/commons/1/1f/Prokudin-Gorskii-19-v2.png`)
 - **License:** **public domain** (per the Commons file record). Digitised by
   the US Library of Congress and converted from TIFF to PNG for Commons.
-- **Retrieved:** 2026-08-27 into
+- **Local input:**
   `host/cache/prokudin_gorsky_emir_bukhara.png` (gitignored); sha256
   `8c2a909c6d6c4e91b0fe336d5dd959e9606ffd081a9c55bbdcbb5820ec911828`.
   3307×2859, 8-bit RGB, non-interlaced PNG — **lossless**, so the baked array

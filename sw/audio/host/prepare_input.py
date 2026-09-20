@@ -100,7 +100,7 @@ def generate(source, out_dir, start_frame, channel):
     source = source.resolve()
     samples, pcm, channel_rule = read_excerpt(source, start_frame, channel)
     provenance = {
-        "source": str(source),
+        "source": source.name,
         "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
         "start_frame": start_frame,
         "frames": FRAMES,
@@ -135,7 +135,10 @@ def selftest():
         assert rule.startswith("stereo mix")
         meta = generate(source, tmp / "out", 0, "mix")
         assert meta["pcm_crc32"] == zlib.crc32(pcm) & 0xffffffff
+        assert meta["source"] == "stereo.wav"
         assert "audio_input_pcm" in (tmp / "out/audio_input.c").read_text()
+        for output in (tmp / "out").iterdir():
+            assert str(tmp) not in output.read_text(), output.name
     print("prepare_input selftest: OK")
     return 0
 
