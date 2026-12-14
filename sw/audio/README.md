@@ -40,25 +40,26 @@ audio/
 
 ```sh
 # From the repository root:
-make -C sw/audio
-make -C sw/audio IMPL=swar
-make -C sw/audio IMPL=intrinsics
-make -C sw/audio XLEN=64 IMPL=intrinsics
-scripts/run-bench-sim.sh audio
-scripts/run-bench-sim.sh audio intrinsics
+make -C sw/audio TARGET=paper27 XLEN=32 IMPL=scalar CONSOLE=sim
+make -C sw/audio TARGET=paper27 XLEN=32 IMPL=swar CONSOLE=sim
+make -C sw/audio TARGET=paper27 XLEN=32 IMPL=intrinsics CONSOLE=sim
 
 python3 sw/audio/host/prepare_input.py --selftest
 python3 sw/audio/host/extract_wav.py --selftest
 ```
 
+Run the ELFs as described in the [top-level README](../../README.md).
+
 `XLEN=32|64 IMPL=scalar|swar|intrinsics CONSOLE=sim|uart` follows the shared
-app contract. UART builds set `AUDIO_EMIT_WAV=1`; simulation leaves it off to
-avoid hex-printing a full output unless explicitly requested. The extra setting
-is part of the artifact path, so this is safe:
+app contract.
+
+UART builds emit the PCM stream by default. To enable it in simulation,
+set `AUDIO_EMIT_WAV=1`. Set `HOST` as shown in the top-level README.
 
 ```sh
-make -C sw/audio AUDIO_EMIT_WAV=1
-AUDIO_EMIT_WAV=1 scripts/run-bench-sim.sh audio scalar 2>&1 | tee audio.log
+make -C sw/audio TARGET=paper27 XLEN=32 IMPL=scalar CONSOLE=sim AUDIO_EMIT_WAV=1
+ELF=$(make -s -C sw/audio TARGET=paper27 XLEN=32 IMPL=scalar CONSOLE=sim AUDIO_EMIT_WAV=1 print-elf)
+(cd VexiiRiscv && sbt "Test/runMain vexiiriscv.tester.TestBench $HOST --load-elf $ELF --no-rvls-check --start-symbol _start --fail-after 8000000000") 2>&1 | tee audio.log
 python3 sw/audio/host/extract_wav.py audio.log --out audio-smoke.wav
 ```
 
@@ -118,11 +119,12 @@ boundaries and persistent state.
 | coefficients + expected CRCs | <2 KB |
 | three 5 ms work blocks + persistent state | <4 KB |
 | harness, kernels and other rodata | <48 KB |
-| stack | 8 KB |
+| stack allowance in this budget | 8 KB |
 | margin | >98 KB |
 
-Output is streamed and never stored as a one-second target buffer. This keeps
-the same program comfortably below `sw/common/app256k.ld` for RV32 and RV64.
+The default build reserves `STACK=0x1000`. The linker leaves a 2 KiB boot
+reserve at the start of the 256 KiB address range. The program streams its
+output in blocks.
 
 ## Acceptance status
 
@@ -137,7 +139,7 @@ the same program comfortably below `sw/common/app256k.ld` for RV32 and RV64.
    CRCs and the frame count fatally through `bench_check_*`.
 4. ~~Intrinsics~~ **done** under `BENCH_IMPL_INTRINSICS` (`mqracc.hXY`,
    `pm2adda.hx`, `pmulqr.h`, `sati`); scalar/swar binaries verified to
-   contain zero P opcodes (23 P encodings in each intrinsics build). SWAR
-   intentionally has no separate path (see Status above).
+   contain zero P opcodes. The measured RV32 intrinsics ELF contains 23 static
+   P encodings.
 The paper uses the freestanding `TARGET=paper27` build. The host includes
 the M extension and a divider. The program uses integer arithmetic.

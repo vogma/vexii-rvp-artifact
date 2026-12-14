@@ -31,13 +31,18 @@ documented in `bench.h`), `console.c` (sim/UART putchar), `app256k.ld`
 
 ## Build and run
 
+Use the pinned NaxSoftware checkout and xPack toolchain from the
+[top-level README](../../README.md). From the repository root, build the
+RV32 simulator ELFs.
+
 ```sh
-make                              # rv32, IMPL=scalar, sim console
-make IMPL=intrinsics              # RVP variant
-make XLEN=64 IMPL=intrinsics CONSOLE=uart
-scripts/run-bench-sim.sh kws              # build + run in Verilator (scalar)
-# running the ELF on the simulated core: see the top-level README.md
+make -C sw/kws TARGET=paper27 XLEN=32 IMPL=scalar CONSOLE=sim
+make -C sw/kws TARGET=paper27 XLEN=32 IMPL=swar CONSOLE=sim
+make -C sw/kws TARGET=paper27 XLEN=32 IMPL=intrinsics CONSOLE=sim
 ```
+
+Run the ELFs with the host flags in the [top-level README](../../README.md).
+`CONSOLE=uart` selects the board console. `XLEN=64` selects an RV64 build.
 
 ### Variant policy
 

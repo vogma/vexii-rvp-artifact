@@ -42,27 +42,28 @@ jpeg/
 
 ```sh
 # From the repository root:
-make -C sw/jpeg
-make -C sw/jpeg IMPL=swar
-make -C sw/jpeg IMPL=intrinsics
-make -C sw/jpeg XLEN=64 IMPL=intrinsics
-scripts/run-bench-sim.sh jpeg
-scripts/run-bench-sim.sh jpeg intrinsics
+make -C sw/jpeg TARGET=paper27 XLEN=32 IMPL=scalar CONSOLE=sim
+make -C sw/jpeg TARGET=paper27 XLEN=32 IMPL=swar CONSOLE=sim
+make -C sw/jpeg TARGET=paper27 XLEN=32 IMPL=intrinsics CONSOLE=sim
 
 make -C sw/jpeg/host check          # all three generator/extractor selftests
-make -C sw/jpeg/host golden stats   # regenerate goldens, print honesty numbers
+make -C sw/jpeg/host golden stats   # regenerate goldens, print encoder statistics
 make -C sw/jpeg/host jpg            # write jpeg_host.jpg and validate it
 ```
 
+Run the ELFs as described in the [top-level README](../../README.md).
+
 `XLEN=32|64 IMPL=scalar|swar|intrinsics CONSOLE=sim|uart` follows the shared
 app contract. `IMPL=swar` selects the scalar path. The paper compares the
-scalar build on Baseline with the intrinsics build on Full P and No pairs. UART builds set `JPEG_EMIT_JPG=1`; simulation leaves it off so a
-benchmark run does not hex-print 26 KiB unless asked. The setting is part of
-the artifact path, so this is safe:
+scalar build on Baseline with the intrinsics build on Full P and No pairs.
+
+UART builds emit the JPEG stream by default. To enable it in simulation,
+set `JPEG_EMIT_JPG=1`. Set `HOST` as shown in the top-level README.
 
 ```sh
-make -C sw/jpeg JPEG_EMIT_JPG=1
-JPEG_EMIT_JPG=1 scripts/run-bench-sim.sh jpeg scalar 2>&1 | tee jpeg.log
+make -C sw/jpeg TARGET=paper27 XLEN=32 IMPL=scalar CONSOLE=sim JPEG_EMIT_JPG=1
+ELF=$(make -s -C sw/jpeg TARGET=paper27 XLEN=32 IMPL=scalar CONSOLE=sim JPEG_EMIT_JPG=1 print-elf)
+(cd VexiiRiscv && sbt "Test/runMain vexiiriscv.tester.TestBench $HOST --load-elf $ELF --no-rvls-check --start-symbol _start --fail-after 8000000000") 2>&1 | tee jpeg.log
 python3 sw/jpeg/host/extract_jpg.py jpeg.log --out jpeg-smoke.jpg
 ```
 

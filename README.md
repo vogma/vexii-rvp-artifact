@@ -17,7 +17,7 @@ Cost and Application Performance,” DATE 2027, to appear.
 
 | directory | what it is |
 |---|---|
-| `VexiiRiscv/` | Our fork of the VexiiRiscv core with every RV32 and RV64 instruction of draft 0.21 of the P extension. Snapshot of the exact revision measured for the paper. |
+| `VexiiRiscv/` | Our fork of the VexiiRiscv core with every RV32 and RV64 instruction of draft 0.21 of the P extension. Snapshot of the implementation measured for the paper. The original import edited a few source comments. |
 | `sw/include/riscv_packed_simd.h` | The C intrinsics header, generated from the intrinsic definitions of the draft (`P-ext-intrinsics.adoc`). |
 | `sw/common/` | Shared bare-metal harness: measured regions and report format (`bench.h`), console, linker script, and `app.mk`. |
 | `sw/kws/` | Application 1, keyword spotting: Q15 MFCC front end and int8 DS-CNN inference over four utterances. |
@@ -67,63 +67,83 @@ operands. Full P on RV32 also adds RS3 for pair operands. No pairs keeps RDS.
 `schedule/DispatchPlugin.scala` tracks pair hazards, and `execute/Bitmanip.scala`
 selects the `zext.h` implementation. Baseline elaborates without the P suite.
 
-## Building the core and the simulator
+## Setting up dependencies
 
-Follow the VexiiRiscv documentation for the tool setup:
-<https://spinalhdl.github.io/VexiiRiscv-RTD/master/VexiiRiscv/HowToUse/index.html>.
-The paper used Java 23, sbt 1.10.0 and Verilator 5.032.
+Install a JDK, sbt, Verilator and a C++ build toolchain for simulation. See
+the [VexiiRiscv tool setup](https://spinalhdl.github.io/VexiiRiscv-RTD/master/VexiiRiscv/HowToUse/index.html).
+The application measurements used Java 23, sbt 1.10.0 and Verilator 5.032.
 
 VexiiRiscv builds SpinalHDL from source and links its bare-metal programs
-against NaxSoftware. The fork's `.gitmodules` names the upstream repositories.
-Because this snapshot has no git metadata, clone them into `VexiiRiscv/ext/`
-at the commits the paper used:
+with a startup file from NaxSoftware. The snapshot contains no submodule
+checkouts. From the repository root, clone the dependencies at the pinned
+commits.
 
 ```sh
-cd VexiiRiscv/ext
-git clone https://github.com/SpinalHDL/SpinalHDL.git     && git -C SpinalHDL     checkout 3ade132e2dd90bff412885e2c2054bd98b9e4d68
-git clone https://github.com/SpinalHDL/NaxSoftware.git   && git -C NaxSoftware   checkout b801c3ee0c2ef32f982a95fc7f7a063f47689971
-git clone https://github.com/SpinalHDL/rvls.git          && git -C rvls          checkout bcff90eb7877df4ba5f5be5e2fbc00ce7018de4e
-git clone https://github.com/SpinalHDL/riscv-isa-sim.git && git -C riscv-isa-sim checkout 6bd1623d89e1859e32b6547cca4d94045e3a64bc
+(
+  set -e
+  cd VexiiRiscv/ext
+  git clone https://github.com/SpinalHDL/SpinalHDL.git
+  git -C SpinalHDL checkout 3ade132e2dd90bff412885e2c2054bd98b9e4d68
+  git clone https://github.com/SpinalHDL/NaxSoftware.git
+  git -C NaxSoftware checkout b801c3ee0c2ef32f982a95fc7f7a063f47689971
+  git clone https://github.com/SpinalHDL/rvls.git
+  git -C rvls checkout bcff90eb7877df4ba5f5be5e2fbc00ce7018de4e
+  git clone https://github.com/SpinalHDL/riscv-isa-sim.git
+  git -C riscv-isa-sim checkout 6bd1623d89e1859e32b6547cca4d94045e3a64bc
+)
 ```
 
 SpinalHDL is compiled by sbt on first use. NaxSoftware provides the
-`baremetal/common/start.S` the programs link. rvls provides Scala sources the
-testbench compiles against. Spike lock-step checking is not used, since Spike
-does not know draft P.
+`baremetal/common/start.S` for the program builds. rvls provides Scala
+sources for the testbench. The commands below disable lock-step checking,
+so no native rvls or Spike build is needed.
 
 ## Building the programs
 
-Toolchain: xPack GNU RISC-V Embedded GCC 15.2.0 (`riscv-none-elf-gcc`) and
-Python 3. From the repository root:
+Install xPack GNU RISC-V Embedded GCC 15.2.0 and put its `bin/` directory
+on `PATH`. The build also needs GNU Make, Python 3 and the pinned NaxSoftware
+checkout above. From the repository root, build the RV32 application ELFs.
 
 ```sh
-make -C sw/audio TARGET=paper27 XLEN=32 IMPL=scalar     CONSOLE=sim
-make -C sw/audio TARGET=paper27 XLEN=32 IMPL=intrinsics CONSOLE=sim
-make -s -C sw/audio TARGET=paper27 XLEN=32 IMPL=intrinsics CONSOLE=sim print-elf   # path of the ELF
+(
+  set -e
+  for app in audio jpeg kws; do
+    make -C "sw/$app" TARGET=paper27 XLEN=32 IMPL=scalar CONSOLE=sim
+    make -C "sw/$app" TARGET=paper27 XLEN=32 IMPL=intrinsics CONSOLE=sim
+  done
+)
 ```
 
 `TARGET=paper27` selects the paper's ISA and ABI, `rv32imac_zba_zbb_zbs_zicsr`
 with `ilp32` at `-O3` (`rv64imac_zba_zbb_zbs_zicsr` with `lp64` for
 `XLEN=64`). `IMPL=scalar` and `IMPL=intrinsics` are built from the same
 sources. The preprocessor define `BENCH_IMPL_SCALAR` or
-`BENCH_IMPL_INTRINSICS` selects the implementation. A scalar build contains no P instruction and runs on all three
-configurations. The intrinsics variants of audio, JPEG and KWS run on both
-Full P and No pairs. The RV32 FIR intrinsics and assembly schedules need
-Full P. No released compiler knows
-draft P, so `-march` never contains `p`. The header emits `.insn` and `.word`
+`BENCH_IMPL_INTRINSICS` selects the implementation. A scalar build runs on
+all three configurations. The intrinsics variants of audio, JPEG and KWS run
+on Full P and No pairs. The RV32 FIR P schedules need Full P. GCC 15.2.0
+uses the scalar ISA in `-march`. The P intrinsics emit `.insn` and `.word`
 encodings. Build products land in `sw/<program>/build/`.
 
-The kernel takes `VARIANT=`: `k1` (default, the header intrinsic, one
-accumulator pair), or one of the hand-written assembly schedules in
-`src/fir_asm.S`: `unroll4`, `split2`, `split4`, `tile3`. The paper's 2.7x
-row is `tile3`, three outputs at a time in three register pairs:
+The FIR kernel has a scalar build and five P schedules. `k1` is the default
+P schedule and uses the header intrinsic with one accumulator pair. The
+assembly schedules in `src/fir_asm.S` are `unroll4`, `split2`, `split4` and
+`tile3`. See the [kernel README](sw/dkernel/README.md) for the status of each
+schedule. The paper’s Full P result uses `tile3`, which computes three
+outputs at a time in three register pairs.
 
 ```sh
-make -C sw/dkernel TARGET=paper27 XLEN=32 IMPL=intrinsics VARIANT=tile3 CONSOLE=sim
+(
+  set -e
+  make -C sw/dkernel TARGET=paper27 XLEN=32 IMPL=scalar CONSOLE=sim
+  for variant in k1 unroll4 split2 split4 tile3; do
+    make -C sw/dkernel TARGET=paper27 XLEN=32 IMPL=intrinsics VARIANT="$variant" CONSOLE=sim
+  done
+)
 ```
 
-The ELFs produced this way are byte-identical to the binaries the paper's
-cycle counts were measured with.
+The RV32 simulator ELFs built with the commands above are byte-identical to
+the archived measurement binaries for those variants. For any build, pass
+the same make variables to `print-elf` to get its absolute path.
 
 ## Running a program on the simulated core
 
@@ -145,13 +165,13 @@ The three configurations of the paper differ only in the P flags:
 | No pairs | `$HOST --with-rvp --rvp-no-pairs` |
 | RV64 (Baseline / Full P) | add `--xlen 64`. There is no RV64 No pairs because register pairs are RV32-only |
 
-Run an ELF on the Verilator model from `VexiiRiscv/` (the first run compiles
-SpinalHDL and the core and each new flag combination re-elaborates and
-recompiles the model):
+Run `tile3` on Full P from the repository root, with `HOST` set as above.
+The first run compiles SpinalHDL and the core. Changing the core flags
+requires a new model.
 
 ```sh
-cd VexiiRiscv
-sbt "Test/runMain vexiiriscv.tester.TestBench $HOST --with-rvp --load-elf /absolute/path/to/audio_rv32_intrinsics.elf --no-rvls-check --start-symbol _start --fail-after 8000000000"
+ELF=$(make -s -C sw/dkernel TARGET=paper27 XLEN=32 IMPL=intrinsics VARIANT=tile3 CONSOLE=sim print-elf)
+(cd VexiiRiscv && sbt "Test/runMain vexiiriscv.tester.TestBench $HOST --with-rvp --load-elf $ELF --no-rvls-check --start-symbol _start --fail-after 8000000000")
 ```
 
 `--start-symbol _start` is required because the programs link above a 2 KiB
@@ -182,13 +202,13 @@ totals over all stages the paper is built on:
 | dkernel `tile3` | 1 556 440 | 575 156 | 2.71x |
 
 
-## Reproducing the FPGA numbers
+## Generating RTL for the FPGA evaluation
 
 Generate the MicroSoc system (core, 64 KiB on-chip RAM, CLINT, PLIC, UART)
-for one configuration from `VexiiRiscv/`:
+for one configuration from the repository root, with `HOST` set as above.
 
 ```sh
-sbt "runMain vexiiriscv.soc.micro.MicroSocGen $HOST --with-rvp --jtag-tap false --system-frequency 100000000 --ram-bytes 65536"
+(cd VexiiRiscv && sbt "runMain vexiiriscv.soc.micro.MicroSocGen $HOST --with-rvp --jtag-tap false --system-frequency 100000000 --ram-bytes 65536")
 ```
 
 Omit `--with-rvp` for Baseline and add `--rvp-no-pairs` for No pairs. The
@@ -196,6 +216,9 @@ paper implemented the three designs with Vivado 2025.2 for the Arty A7-100T
 (`xc7a100tcsg324-1`) with a 10 ns clock constraint on the system clock, the
 `Performance_ExplorePostRoutePhysOpt` strategy, and reports LUT, flip-flop,
 DSP and block-RAM counts and the worst setup slack of the routed design.
+Apply the board pin and clock constraints in your Vivado project. The command
+above generates the RTL. The paper’s Vivado project and constraint files
+are separate from this artifact.
 
 ## License
 
