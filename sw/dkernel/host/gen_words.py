@@ -1,19 +1,8 @@
 #!/usr/bin/env python3
-"""Generate src/rvp_words.h -- the `.word` encodings src/fir_asm.S needs.
+"""Generate the wmacc and mhacc words for src/fir_asm.S from draft 0.21.
 
-A kernel with more than one live accumulator pair must
-be hand-written assembly (every pair-destination intrinsic in
-sw/include/riscv_packed_simd.h pins rd to a0:a1), and its encodings must come
-from the manifest rather than be typed. This script does that through the
-shared encoder in sw/common/rvp_encode.py, which also proves each word decodes
-uniquely to `wmacc` against pgen/generated/rvp_decode_rv32.tsv.
-
-The register allocation below IS the contract with fir_asm.S: the operands
-baked into each word must be the registers the surrounding assembly loads.
-Any edit to one file must be mirrored in the other; the disassembly audit
-(README.md) is what catches a mismatch.
-
-Regenerate (from sw/dkernel/):  python3 host/gen_words.py
+Each word includes the register operands used in the corresponding schedule.
+The shared encoder checks each encoding against the full RV32 decode table.
 """
 import sys
 from pathlib import Path
@@ -31,7 +20,7 @@ OUT = HERE.parent / "src" / "rvp_words.h"
 # split2/split4/unroll4 share ONE tap-loop shape (eight loads, two pointer
 # bumps, four wmacc, one branch per four taps) and differ only in how many
 # accumulator pairs those four wmacc target: 2, 4 and 1. That makes unroll4
-# the matched control for tap unrolling alone (§5.1).
+# the matched control for tap unrolling alone.
 WORDS = []
 
 # unroll4: one pair, four taps.  temps t3/t4, t5/t6, a4/a5, a6/a7
@@ -59,6 +48,17 @@ for r in (0, 1):                       # remainder taps A and B, both on v0
     for i, p in enumerate((5, 6, 7)):
         WORDS.append(("tile3rem", p, WINDOW[(i + r) % 3], "t4"))
 
+# Pair-free schedule with single-register destinations.
+MHACC_WORDS = []
+
+# mhacc_tile3: tile3's window and coefficients, high accumulators a1/a3/a5.
+for r, v in enumerate(("t4", "t5", "t6")):
+    for i, rd in enumerate(("a1", "a3", "a5")):
+        MHACC_WORDS.append(("mhacc_tile3", rd, WINDOW[(i + r) % 3], v))
+for r in (0, 1):
+    for i, rd in enumerate(("a1", "a3", "a5")):
+        MHACC_WORDS.append(("mhacc_tile3rem", rd, WINDOW[(i + r) % 3], "t4"))
+
 
 def main():
     enc = Encoder()
@@ -68,8 +68,9 @@ def main():
         " *     python3 host/gen_words.py",
         " *",
         " * Every word below was encoded from the manifest field map",
-        " * (rd_p[11:8], rs1[19:15], rs2[24:20]) and checked for a unique decode to",
-        " * `wmacc` against pgen/generated/rvp_decode_rv32.tsv. The register operands",
+        " * (wmacc: rd_p[11:8], mhacc: rd[11:7]; rs1[19:15], rs2[24:20]) and checked for",
+        " * a unique decode to its mnemonic against pgen/generated/rvp_decode_rv32.tsv.",
+        " * mhacc is pair-free. The register operands",
         " * are part of the encoding: src/fir_asm.S must load exactly these registers.",
         " */",
         "#ifndef DKERNEL_RVP_WORDS_H",
@@ -90,6 +91,17 @@ def main():
             continue
         seen[name] = word
         lines.append(f"#define {name:26s} 0x{word:08x}   /* {text} */")
+    for var, rd, rs1, rs2 in MHACC_WORDS:
+        if var != variant:
+            lines.append(f"/* --- {var} --- */")
+            variant = var
+        word = enc.word("mhacc", rd=rd, rs1=rs1, rs2=rs2)
+        name = f"DK_MHACC_{rd.upper()}_{rs1.upper()}_{rs2.upper()}"
+        if name in seen:
+            assert seen[name] == word
+            continue
+        seen[name] = word
+        lines.append(f"#define {name:26s} 0x{word:08x}   /* mhacc {rd}, {rs1}, {rs2} */")
     lines += ["", "#endif /* DKERNEL_RVP_WORDS_H */", ""]
     OUT.write_text("\n".join(lines))
     print(f"wrote {OUT.relative_to(REPO)}: {len(seen)} words")

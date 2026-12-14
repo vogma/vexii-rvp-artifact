@@ -1,4 +1,4 @@
-/* dkernel Q31 FIR -- hand-written pair-destination variants.
+/* dkernel Q31 FIR -- hand-written RV32 P variants.
  *
  * WHY ASSEMBLY. Multiple C accumulator variables do not produce independent
  * hardware chains: every RV32 pair-destination intrinsic in
@@ -6,18 +6,9 @@
  * shuttled through one physical pair with mv's (see fir_intrinsics.c). A
  * kernel with more than one live accumulator pair has to be written here.
  *
- * WHAT IS BEING SEPARATED. A register-pair microbenchmark measured
- * a bare wmacc stream at 5.33 / 4.25 / 3.75 steady-state cycles/op for one,
- * two and four destination pairs. Those numbers are not a filter speedup:
- * a kernel also pays for loads, the accumulator combine and loop overhead.
- * So split2, split4 and unroll4 share ONE tap-loop shape -- eight loads, two
- * pointer bumps, four wmacc, one branch per four taps, fifteen instructions
- * either way -- and differ only in how many accumulator pairs those four
- * wmacc target (2, 4, 1). unroll4 is therefore the matched control that
- * separates tap unrolling from dependency hiding; the split variants pay an
- * extra 64-bit combine per output that unroll4 does not, and that cost is
- * part of their honest verdict. tile3 is the separate library-style question
- * (output tiling, three outputs sharing each coefficient load).
+ * The unroll4 and split2 schedules fail the output CRC on the DATE
+ * hardware due to a hazard on the high word. See README.md.
+ * The two tiled schedules share the same window and coefficient loads.
  *
  * EXACTNESS. Regrouping the sum is bit-exact, not approximate: the vector
  * generator pins sum|c| <= 2^31-1, so the int64 accumulator
@@ -25,7 +16,7 @@
  * FIR_OUT_CRC32; each schedule below was first checked against the golden
  * output in Python before it was written here.
  *
- * ENCODINGS. P is not in -march, so each wmacc is a `.word` whose operand
+ * ENCODINGS. P is not in -march, so each wmacc or mhacc is a `.word` whose operand
  * registers are baked into the encoding. src/rvp_words.h is generated from
  * the instruction manifest by host/gen_words.py and is the contract for the
  * register allocation below -- the loads here must target exactly the
@@ -256,6 +247,88 @@ fir_q31:
 #endif
 
 /* ------------------------------------------------------------------ */
+#ifdef DKERNEL_VARIANT_MHACC_TILE3
+/* tile3's control flow, window (w0/w1/w2 = a6/a7/t3) and coefficient
+ * registers (v0/v1/v2 = t4/t5/t6), with each wmacc replaced by mhacc for
+ * the high word and mul/add/sltu/add for the low word and carry.
+ * Accumulators y0/y1/y2 = a1:a0, a3:a2, a5:a4;
+ * s6/s7/s8 carry the low products and then the carries of the three
+ * outputs, so the three chains interleave. Fifteen instructions per
+ * sub-tap, fifty-four per three taps (6.0 per output-tap). Same shape
+ * requirements as tile3.
+ */
+#define MHT_MAC3(WA, WB, WC, V, HA, HB, HC) \
+	mul	s6, WA, V;		\
+	mul	s7, WB, V;		\
+	mul	s8, WC, V;		\
+	.word	HA;			\
+	.word	HB;			\
+	.word	HC;			\
+	add	a0, a0, s6;		\
+	add	a2, a2, s7;		\
+	add	a4, a4, s8;		\
+	sltu	s6, a0, s6;		\
+	sltu	s7, a2, s7;		\
+	sltu	s8, a4, s8;		\
+	add	a1, a1, s6;		\
+	add	a3, a3, s7;		\
+	add	a5, a5, s8
+
+	mv	s5, a2			/* c base, for the remainder guards */
+	addi	t2, a2, 8		/* main loop runs while pc >= c+8 */
+8:					/* three outputs */
+	li	a0, 0
+	li	a1, 0
+	li	a2, 0
+	li	a3, 0
+	li	a4, 0
+	li	a5, 0
+	lw	a6, 0(s1)		/* w0 = x[j+0] */
+	lw	a7, 4(s1)		/* w1 = x[j+1] */
+	lw	t3, 8(s1)		/* w2 = x[j+2] */
+	addi	t0, s1, 12		/* px = &x[j+3] */
+	mv	t1, s3			/* pc = &c[t-1] */
+	bltu	t1, t2, 2f		/* t < 3 */
+1:
+	lw	t4, 0(t1)		/* v0 = c[t-1-k] */
+	lw	t5, -4(t1)		/* v1 */
+	lw	t6, -8(t1)		/* v2 */
+	addi	t1, t1, -12
+	MHT_MAC3(a6, a7, t3, t4, DK_MHACC_A1_A6_T4, DK_MHACC_A3_A7_T4, DK_MHACC_A5_T3_T4)
+	lw	a6, 0(t0)		/* w0 <- x[..+3], slot now dead */
+	MHT_MAC3(a7, t3, a6, t5, DK_MHACC_A1_A7_T5, DK_MHACC_A3_T3_T5, DK_MHACC_A5_A6_T5)
+	lw	a7, 4(t0)		/* w1 <- x[..+4] */
+	MHT_MAC3(t3, a6, a7, t6, DK_MHACC_A1_T3_T6, DK_MHACC_A3_A6_T6, DK_MHACC_A5_A7_T6)
+	lw	t3, 8(t0)		/* w2 <- x[..+5] */
+	addi	t0, t0, 12
+	bgeu	t1, t2, 1b
+2:					/* remainder tap A: taps left >= 1 */
+	bltu	t1, s5, 3f
+	lw	t4, 0(t1)
+	addi	t1, t1, -4
+	MHT_MAC3(a6, a7, t3, t4, DK_MHACC_A1_A6_T4, DK_MHACC_A3_A7_T4, DK_MHACC_A5_T3_T4)
+	bltu	t1, s5, 3f		/* remainder tap B */
+	lw	a6, 0(t0)		/* only now is a fourth x needed */
+	lw	t4, 0(t1)
+	MHT_MAC3(a7, t3, a6, t4, DK_MHACC_A1_A7_T4, DK_MHACC_A3_T3_T4, DK_MHACC_A5_A6_T4)
+3:
+	srli	a0, a0, 31
+	slli	a1, a1, 1
+	or	a0, a0, a1
+	sw	a0, 0(s0)
+	srli	a2, a2, 31
+	slli	a3, a3, 1
+	or	a2, a2, a3
+	sw	a2, 4(s0)
+	srli	a4, a4, 31
+	slli	a5, a5, 1
+	or	a4, a4, a5
+	sw	a4, 8(s0)
+	addi	s0, s0, 12
+	addi	s1, s1, 12
+	bne	s0, s2, 8b
+#endif
+
 9:
 	lw	s0, 0(sp)
 	lw	s1, 4(sp)

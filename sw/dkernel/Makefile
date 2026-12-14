@@ -9,7 +9,7 @@ ifeq ($(IMPL),swar)
   $(error dkernel has no swar variant)
 endif
 
-# VARIANT picks the pair-accumulate schedule of the P build:
+# VARIANT picks the FIR schedule of the P build:
 #
 #   k1       header intrinsic, one chain pinned to a0:a1 (the existing row)
 #   split2   partial sums over two accumulator pairs, tap loop unrolled x4
@@ -18,11 +18,13 @@ endif
 #            separates tap unrolling from dependency hiding
 #   tile3    three outputs, three pairs, shared coefficient loads
 #
+#   mhacc_tile3  same tiling as tile3, with scalar low words and mhacc
+#
 # Everything but k1 is hand-written assembly (src/fir_asm.S): the header's
 # pair-destination intrinsics all pin rd to a0:a1, so k C accumulators would
 # be shuttled through one physical pair.
 VARIANT ?= k1
-VARIANTS_ASM := split2 split4 tile3 unroll4
+VARIANTS_ASM := split2 split4 tile3 unroll4 mhacc_tile3
 
 ifeq ($(IMPL),intrinsics)
   ifeq ($(VARIANT),k1)
@@ -41,8 +43,8 @@ endif
 
 include ../common/app.mk
 
-# The wmacc encodings the assembly uses (src/rvp_words.h) were generated from
+# The wmacc and mhacc encodings the assembly uses (src/rvp_words.h) were generated from
 # the instruction tables of the pinned draft by host/gen_words.py, never typed,
-# and are committed. The generator's inputs are not part of this artifact.
+# and are committed. Regeneration is optional.
 RVP_WORDS := $(APP_DIR)/src/rvp_words.h
 $(OBJDIR)/fir_asm.o: $(RVP_WORDS)

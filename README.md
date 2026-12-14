@@ -30,13 +30,22 @@ Hardware implementation and bare-metal benchmark suite for our DATE 2027 paper:
 | `sw/jpeg/` | Baseline JPEG encoder on a QVGA RGB565 image: color conversion, 8x8 DCT, quantization, and scalar Huffman coding. |
 | `sw/dkernel/` | Directed Q31 FIR kernel with 64-bit accumulation, included to isolate the benefit of RV32 register-pair instructions. |
 
-active RVP development on Vexii continues on the [`rvp` branch of our GitHub fork](https://github.com/vogma/VexiiRiscv/tree/rvp).
+This snapshot preserves the fork revision measured for DATE. The
+[maintained fork](https://github.com/vogma/VexiiRiscv/tree/rvp) has since
+changed. Cycle counts can differ across revisions.
+
+**Known limitation.** On this snapshot, closely spaced multiply-accumulates
+to the same register pair can read a stale high word. This affects the
+experimental `unroll4` and `split2` FIR schedules. All three FIR builds
+reported in the paper pass the output check. See the
+[FIR results](sw/dkernel/README.md) for details.
 
 Each benchmark directory under `sw/` has a README covering the pipeline
 stages, input provenance, and build variants. Source comments occasionally
-mention internal generator and test directories (`pgen/`, `ptest/`, `scripts/`)
-from our development tree. Those tools are not included here but nothing in
-this repository should depend on them.
+mention development tools from our larger project. We include the draft
+0.21 RV32 decode table and the two FIR manifest entries under
+`pgen/generated/` for the optional encoding and ELF checks. The benchmark
+builds use the generated header directly.
 
 ## Hardware implementation
 
@@ -59,7 +68,7 @@ are located in `VexiiRiscv/src/main/scala/vexiiriscv/execute/rvp/`:
 | `RvpMulPlugin.scala` | Packed multiply, multiply-accumulate, fixed-point (Q-format), and widening multiplies. |
 | `RvpNarrowPlugin.scala` | Narrowing instructions (reading a register pair into a single register on RV32; also handles RV64 narrowing). |
 | `RvpMiscPlugin.scala` | Load-immediate, funnel shifts, pack/unpack/permute, and remaining miscellaneous ops. Also covers RV32 Zbb `zext.h` (via `pack`) when P is enabled. |
-| `RvpPairWritePlugin.scala` | RV32 pair writeback over the single integer register-file write port: stalls the lane for one cycle to write the odd half first and the even half on the next cycle, while dispatch holds instructions reading the odd half until it reaches the register file. |
+| `RvpPairWritePlugin.scala` | RV32 pair writeback over the single integer register-file write port: stalls the lane for one cycle to write the odd half first and the even half on the next cycle, with an odd-half interlock in dispatch (see the limitation above). |
 | `RvpDoubleWidePass.scala` | Two-pass sequencer that steps a single-width datapath across both words of a double-wide operation (the compute stall analyzed in the paper). |
 | `RvpVxsatPlugin.scala` | Implements the sticky `vxsat` saturation CSR. |
 | `RvpInventoryPlugin.scala` | Optional elaboration-time dump of decoded P instructions when `RVP_INVENTORY_DUMP` is set; adds no hardware. |
@@ -138,27 +147,23 @@ three core configurations (*Baseline*, *Full P*, and *No pairs*), and the
 intrinsics variants of `audio`, `jpeg`, and `kws` run on both *Full P* and *No
 pairs*.
 
-The directed Q31 FIR kernel (`sw/dkernel`) relies on RV32 register pairs and
-therefore requires *Full P* for its P builds. Alongside the scalar build, it
-provides five P schedules via `VARIANT=`: `k1` (the default, written in C using
-the header intrinsic with a single accumulator pair) and four hand-written
-assembly schedules in `src/fir_asm.S` (`unroll4`, `split2`, `split4`, and
-`tile3`). The paper reports `tile3` for *Full P*, computing three outputs per
-iteration across three register pairs; see
-[`sw/dkernel/README.md`](sw/dkernel/README.md) for details on each schedule.
+The Q31 FIR in Fig. 2 uses scalar C on *Baseline*, `mhacc_tile3` on
+*No pairs* and `tile3` on *Full P*. Both assembly versions compute three
+outputs per iteration and preserve the full 64-bit sum. The pair-free
+`mhacc_tile3` also runs on *Full P*.
 
 ```sh
 (
   set -e
   make -C sw/dkernel TARGET=paper27 XLEN=32 IMPL=scalar CONSOLE=sim
-  for variant in k1 unroll4 split2 split4 tile3; do
+  for variant in mhacc_tile3 tile3; do
     make -C sw/dkernel TARGET=paper27 XLEN=32 IMPL=intrinsics VARIANT="$variant" CONSOLE=sim
   done
 )
 ```
 
 Built with xPack GCC 15.2.0, the RV32 simulator ELFs from the commands above
-are byte-for-bit identical to the archived binaries measured for the paper. For
+are byte-for-byte identical to the archived binaries measured for the paper. For
 any target, invoking `make ... print-elf` with the same variables prints the
 absolute path to the ELF.
 
@@ -188,6 +193,20 @@ the repository root (shown here for `dkernel` `tile3` on *Full P*):
 ```sh
 ELF=$(make -s -C sw/dkernel TARGET=paper27 XLEN=32 IMPL=intrinsics VARIANT=tile3 CONSOLE=sim print-elf)
 (cd VexiiRiscv && sbt "Test/runMain vexiiriscv.tester.TestBench $HOST --with-rvp --load-elf $ELF --no-rvls-check --start-symbol _start --fail-after 8000000000")
+```
+
+Run the matched pair-free kernel on *No pairs* with the same host settings.
+
+```sh
+ELF=$(make -s -C sw/dkernel TARGET=paper27 XLEN=32 IMPL=intrinsics VARIANT=mhacc_tile3 CONSOLE=sim print-elf)
+(cd VexiiRiscv && sbt "Test/runMain vexiiriscv.tester.TestBench $HOST --with-rvp --rvp-no-pairs --load-elf $ELF --no-rvls-check --start-symbol _start --fail-after 8000000000")
+```
+
+For *Baseline*, select the scalar ELF and omit both P flags.
+
+```sh
+ELF=$(make -s -C sw/dkernel TARGET=paper27 XLEN=32 IMPL=scalar CONSOLE=sim print-elf)
+(cd VexiiRiscv && sbt "Test/runMain vexiiriscv.tester.TestBench $HOST --load-elf $ELF --no-rvls-check --start-symbol _start --fail-after 8000000000")
 ```
 
 The first invocation compiles SpinalHDL, elaborates the RTL, and builds the
@@ -224,6 +243,11 @@ paper are:
 | `jpeg` | 14,356,631 | 10,257,264 | 1.40x |
 | `kws` | 234,952,825 | 100,600,972 | 2.34x |
 | `dkernel` (`tile3`) | 1,556,440 | 575,156 | 2.71x |
+
+On *No pairs*, `mhacc_tile3` takes 739,623 cycles (2.10× over scalar).
+Comparing the two tiled schedules gives 739,623 / 575,156 = **1.29×**
+for register pairs. The [FIR README](sw/dkernel/README.md) lists the
+ELF hashes and instructions for checking the loop bodies.
 
 ## Generating RTL for FPGA synthesis
 

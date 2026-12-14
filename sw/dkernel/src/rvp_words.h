@@ -3,8 +3,9 @@
  *     python3 host/gen_words.py
  *
  * Every word below was encoded from the manifest field map
- * (rd_p[11:8], rs1[19:15], rs2[24:20]) and checked for a unique decode to
- * `wmacc` against pgen/generated/rvp_decode_rv32.tsv. The register operands
+ * (wmacc: rd_p[11:8], mhacc: rd[11:7]; rs1[19:15], rs2[24:20]) and checked for
+ * a unique decode to its mnemonic against pgen/generated/rvp_decode_rv32.tsv.
+ * mhacc is pair-free. The register operands
  * are part of the encoding: src/fir_asm.S must load exactly these registers.
  */
 #ifndef DKERNEL_RVP_WORDS_H
@@ -35,5 +36,19 @@
 #define DK_WMACC_P5_A7_T4          0x2bd8a59b   /* wmacc a0:a1, a7, t4 */
 #define DK_WMACC_P6_T3_T4          0x2bde269b   /* wmacc a2:a3, t3, t4 */
 #define DK_WMACC_P7_A6_T4          0x2bd8279b   /* wmacc a4:a5, a6, t4 */
+/* --- mhacc_tile3 --- */
+#define DK_MHACC_A1_A6_T4          0x8bd875bb   /* mhacc a1, a6, t4 */
+#define DK_MHACC_A3_A7_T4          0x8bd8f6bb   /* mhacc a3, a7, t4 */
+#define DK_MHACC_A5_T3_T4          0x8bde77bb   /* mhacc a5, t3, t4 */
+#define DK_MHACC_A1_A7_T5          0x8be8f5bb   /* mhacc a1, a7, t5 */
+#define DK_MHACC_A3_T3_T5          0x8bee76bb   /* mhacc a3, t3, t5 */
+#define DK_MHACC_A5_A6_T5          0x8be877bb   /* mhacc a5, a6, t5 */
+#define DK_MHACC_A1_T3_T6          0x8bfe75bb   /* mhacc a1, t3, t6 */
+#define DK_MHACC_A3_A6_T6          0x8bf876bb   /* mhacc a3, a6, t6 */
+#define DK_MHACC_A5_A7_T6          0x8bf8f7bb   /* mhacc a5, a7, t6 */
+/* --- mhacc_tile3rem --- */
+#define DK_MHACC_A1_A7_T4          0x8bd8f5bb   /* mhacc a1, a7, t4 */
+#define DK_MHACC_A3_T3_T4          0x8bde76bb   /* mhacc a3, t3, t4 */
+#define DK_MHACC_A5_A6_T4          0x8bd877bb   /* mhacc a5, a6, t4 */
 
 #endif /* DKERNEL_RVP_WORDS_H */

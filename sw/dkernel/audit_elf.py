@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
-"""Audit a built dkernel ELF against the manifest and the variant's contract.
+"""Check the FIR ELF against the draft 0.21 decode table and schedule.
 
-Required for a hand-written pair-destination kernel:
-distinct pair destinations generated from the manifest, a whole-ELF inventory
-showing the intended mnemonic counts and no other pair encodings, and a
-disassembly inspected for spills and residual `mv`s. This does all of it and
-prints the per-variant tap-loop shape that the cycle numbers are read against.
-
-    python3 sw/dkernel/audit_elf.py --variant split4 --elf <built ELF>
+Check the P instructions and their destination order, then inspect the
+inner loop for spills and moves. For mhacc_tile3 also verify that no P
+instruction uses a register pair.
 """
 import argparse
 import re
@@ -21,13 +17,15 @@ sys.path.insert(0, str(REPO / "sw" / "common"))
 
 from rvp_encode import Encoder, FIELD_RE, ABI  # noqa: E402
 
-# variant -> (accumulator pairs in issue order, static wmacc count in fir_q31)
+# variant -> (mnemonic, destinations in issue order, static count in fir_q31).
+# wmacc destinations are pair numbers, mhacc destinations register numbers.
 CONTRACT = {
-    "k1":      ([5], 1),
-    "unroll4": ([5, 5, 5, 5], 4),
-    "split2":  ([5, 6, 5, 6], 4),
-    "split4":  ([5, 6, 7, 8], 4),
-    "tile3":   ([5, 6, 7] * 5, 15),
+    "k1":          ("wmacc", [5], 1),
+    "unroll4":     ("wmacc", [5, 5, 5, 5], 4),
+    "split2":      ("wmacc", [5, 6, 5, 6], 4),
+    "split4":      ("wmacc", [5, 6, 7, 8], 4),
+    "tile3":       ("wmacc", [5, 6, 7] * 5, 15),
+    "mhacc_tile3": ("mhacc", [11, 13, 15] * 5, 15),   # a1, a3, a5
 }
 
 
@@ -54,7 +52,7 @@ def main():
     args = ap.parse_args()
 
     enc = Encoder()
-    pairs_expected, n_expected = CONTRACT[args.variant]
+    mnem, dests_expected, n_expected = CONTRACT[args.variant]
     insns = disassemble(args.elf, args.objdump)
 
     # 1. Whole-ELF P inventory: every draft-P word, wherever it sits.
@@ -65,34 +63,48 @@ def main():
         if hits:
             inventory[hits[0]] += 1
             pwords.append((addr, word, hits[0], func))
-    assert set(inventory) == {"wmacc"}, f"unexpected P mnemonics: {sorted(inventory)}"
-    assert inventory["wmacc"] == n_expected, \
-        f"expected {n_expected} wmacc in the image, found {inventory['wmacc']}"
+    assert set(inventory) == {mnem}, f"unexpected P mnemonics: {sorted(inventory)}"
+    assert inventory[mnem] == n_expected, \
+        f"expected {n_expected} {mnem} in the image, found {inventory[mnem]}"
     assert {f for _, _, _, f in pwords} == {"fir_q31"}, \
         "P words outside fir_q31: " + str({f for _, _, _, f in pwords})
-    print(f"PASS whole-ELF inventory: {inventory['wmacc']} wmacc, no other P encodings")
+    print(f"PASS whole-ELF inventory: {inventory[mnem]} {mnem}, no other P encodings")
+    if mnem == "mhacc":
+        for mn in inventory:
+            op = enc.ops[mn]
+            assert not (op["pair_source"] or op["pair_dest"] or op["reads_rd_pair"]), \
+                f"{mn} touches a register pair"
+        print("PASS pair-free: no word reads or writes a register pair")
 
     # 2. Every word re-encodes from the manifest with the operands it claims.
-    fields = enc.ops["wmacc"]["encodings"][0]["fields"]
-    seen_pairs = []
+    fields = enc.ops[mnem]["encodings"][0]["fields"]
+    seen = []
     for addr, word, _, _ in pwords:
         vals = {}
         for f in fields.split(","):
             m = FIELD_RE.fullmatch(f.strip())
             name, hi, lo = m.group(1), int(m.group(2)), int(m.group(3))
             vals[name] = (word >> lo) & ((1 << (hi - lo + 1)) - 1)
-        assert enc.word("wmacc", **vals) == word, hex(word)
-        rd_p, rs1, rs2 = vals["rd_p"], vals["rs1"], vals["rs2"]
-        # A scalar source must never alias either half of its own destination.
-        assert rs1 not in (2 * rd_p, 2 * rd_p + 1), (hex(addr), "rs1 aliases rd_p")
-        assert rs2 not in (2 * rd_p, 2 * rd_p + 1), (hex(addr), "rs2 aliases rd_p")
-        seen_pairs.append(rd_p)
-        print(f"  {addr:#010x}  {word:#010x}  wmacc p{rd_p} "
-              f"({ABI[2 * rd_p]}:{ABI[2 * rd_p + 1]}), {ABI[rs1]}, {ABI[rs2]}")
-    assert seen_pairs == pairs_expected, \
-        f"destination order {seen_pairs} != contract {pairs_expected}"
-    print(f"PASS destination rotation: {len(set(seen_pairs))} distinct pair(s), "
-          f"order {['p%d' % p for p in seen_pairs]}")
+        assert enc.word(mnem, **vals) == word, hex(word)
+        rs1, rs2 = vals["rs1"], vals["rs2"]
+        if mnem == "wmacc":
+            rd_p = vals["rd_p"]
+            dregs = (2 * rd_p, 2 * rd_p + 1)
+            seen.append(rd_p)
+            dtext = f"p{rd_p} ({ABI[2 * rd_p]}:{ABI[2 * rd_p + 1]})"
+        else:
+            dregs = (vals["rd"],)
+            seen.append(vals["rd"])
+            dtext = ABI[vals["rd"]]
+        # A scalar source must never alias its own destination.
+        assert rs1 not in dregs, (hex(addr), "rs1 aliases rd")
+        assert rs2 not in dregs, (hex(addr), "rs2 aliases rd")
+        print(f"  {addr:#010x}  {word:#010x}  {mnem} {dtext}, {ABI[rs1]}, {ABI[rs2]}")
+    assert seen == dests_expected, \
+        f"destination order {seen} != contract {dests_expected}"
+    name = (lambda d: "p%d" % d) if mnem == "wmacc" else (lambda d: ABI[d])
+    print(f"PASS destination rotation: {len(set(seen))} distinct destination(s), "
+          f"order {[name(d) for d in seen]}")
 
     # 3. The tap loop itself -- the innermost backward branch in fir_q31 --
     #    must hold no spill traffic and no register moves. Report its exact
@@ -105,7 +117,7 @@ def main():
             back.append((int(m.group(2), 16), addr))
     assert back, "no backward branch in fir_q31"
     lo, hi = min(back, key=lambda s: s[1] - s[0])          # innermost loop
-    assert lo <= min(a for a, _, _, _ in pwords) or args.variant == "tile3"
+    assert lo <= min(a for a, _, _, _ in pwords) or args.variant.endswith("tile3")
     hot = [(a, w, t) for a, w, t, _ in body if lo <= a <= hi]
     stack = [t for _, _, t in hot if re.match(r"^(c\.)?(lw|sw)\s+\S+,\s*-?\d+\(sp\)", t)]
     moves = [t for _, _, t in hot if re.match(r"^(c\.)?mv\s", t)]

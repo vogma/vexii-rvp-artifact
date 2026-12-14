@@ -1,0 +1,50 @@
+# FIR subset for sw/dkernel, extracted from the draft 0.21 manifest.
+# spec_commit: d9d8df2f6eca0a367d19fa671d5af6df18d82ff7
+# spec_revnumber: 0.21-draft
+instructions:
+  - mnemonic: "mhacc"
+    group: "Multiply-High Accumulate"
+    family: mul
+    phase: 4
+    rv32: true
+    rv64: false
+    assembly:
+      - "mhacc rd, rs1, rs2"
+    operand_fields: ["rd", "rs1", "rs2"]
+    encodings:
+      - opcode: "OP-32"
+        mask:  0xfe00707f
+        match: 0x8a00703b
+        fields: "rd[11:7], rs1[19:15], rs2[24:20]"
+        spec_lines: [23434, 23443]
+    writes_rd: true
+    reads_rd: true
+    pair_source: false
+    pair_dest: false
+    reads_rd_pair: false
+    writes_vxsat: false
+    section_lines: [23421, 23465]
+    operation_lines: [23455, 23458]
+  - mnemonic: "wmacc"
+    group: "Widening Multiply-Accumulate"
+    family: mul
+    phase: 6
+    rv32: true
+    rv64: false
+    assembly:
+      - "wmacc rd_p, rs1, rs2"
+    operand_fields: ["rd_p", "rs1", "rs2"]
+    encodings:
+      - opcode: "OP-IMM-32"
+        mask:  0xfe0070ff
+        match: 0x2a00209b
+        fields: "rd_p[11:8], rs1[19:15], rs2[24:20]"
+        spec_lines: [31702, 31712]
+    writes_rd: false
+    reads_rd: false
+    pair_source: false
+    pair_dest: true
+    reads_rd_pair: true
+    writes_vxsat: false
+    section_lines: [31689, 31739]
+    operation_lines: [31727, 31735]

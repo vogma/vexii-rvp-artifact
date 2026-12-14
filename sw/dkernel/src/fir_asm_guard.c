@@ -15,7 +15,7 @@
 #if defined(DKERNEL_VARIANT_SPLIT2) || defined(DKERNEL_VARIANT_SPLIT4) \
     || defined(DKERNEL_VARIANT_UNROLL4)
 _Static_assert(FIR_T % 4 == 0, "fir_asm.S tap loops are unrolled x4");
-#elif defined(DKERNEL_VARIANT_TILE3)
+#elif defined(DKERNEL_VARIANT_TILE3) || defined(DKERNEL_VARIANT_MHACC_TILE3)
 _Static_assert(FIR_OUT_LEN % 3 == 0, "fir_asm.S tile3 produces three outputs per group");
 _Static_assert(FIR_T % 3 == 2, "fir_asm.S tile3 window would read past fir_x");
 #else
