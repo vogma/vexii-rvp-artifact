@@ -1,7 +1,8 @@
 # jpeg/data — generated input, tables and goldens
 
 The program bakes one QVGA RGB565 photograph into `.rodata` (exactly
-153,600 bytes). Do not hand-edit generated files.
+153,600 bytes). Do not hand-edit generated files. From `sw/jpeg/`, run the commands below
+after placing the source PNG at the indicated path.
 
 ```sh
 python3 host/prepare_input.py host/cache/prokudin_gorsky_emir_bukhara.png --scale 6

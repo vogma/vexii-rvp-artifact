@@ -209,8 +209,9 @@ The programs bake their inputs into `data/` as C arrays. The source files are
 not included. Each `data/README.md` records where they come from, their
 hashes and the exact extraction, and `host/` holds the generators.
 
-- `kws`: MLPerf Tiny DS-CNN keyword-spotting model (Apache-2.0) and four
-  clips of the Google Speech Commands v0.02 test set (CC BY 4.0).
-- `audio`: one second of *pona o tawa kulupu* by Jan Ke Tami, Wikimedia
-  Commons, CC BY 4.0.
-- `jpeg`: a 1911 Prokudin-Gorsky photograph, Wikimedia Commons, public domain.
+- [KWS inputs](sw/kws/data/README.md). MLPerf Tiny DS-CNN keyword-spotting
+  model (Apache-2.0) and four Google Speech Commands v0.02 clips (CC BY 4.0).
+- [Audio input](sw/audio/data/README.md). A one-second mono excerpt of
+  *pona o tawa kulupu* by Jan Ke Tami (CC BY 4.0).
+- [JPEG input](sw/jpeg/data/README.md). A 1911 photograph by Sergei
+  Prokudin-Gorsky (public domain).

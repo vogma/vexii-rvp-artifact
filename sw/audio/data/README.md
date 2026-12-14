@@ -3,10 +3,10 @@
 The final program bakes one second of real mono 48 kHz signed-16-bit PCM into
 `.rodata` (exactly 96,000 bytes). Do not hand-edit generated tables.
 
-Before the kernels land, prepare the input with:
+From `sw/audio/`, prepare the input with the source file and frame range
+below. The generator also has a self-test:
 
 ```sh
-python3 host/prepare_input.py /path/to/licensed-48k-pcm16.wav
 python3 host/prepare_input.py --selftest
 ```
 
@@ -32,8 +32,11 @@ The source recording itself is not copied by the generator.
 - **Excerpt:** frames 2544000–2591999 (t = 53 s, the highest-RMS second of the
   song), stereo mix (L+R)/2 rounded toward zero; selected PCM CRC-32
   `76353c06`. Regenerate with:
-  `python3 host/prepare_input.py host/cache/jan_ke_tami_pona_o_tawa_kulupu.wav
-  --start-frame 2544000 --channel mix`
+
+  ```sh
+  python3 host/prepare_input.py host/cache/jan_ke_tami_pona_o_tawa_kulupu.wav \
+    --start-frame 2544000 --channel mix
+  ```
 
 ## Generated tables
 
