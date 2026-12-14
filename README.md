@@ -181,6 +181,12 @@ paper implemented the three designs with Vivado 2025.2 for the Arty A7-100T
 `Performance_ExplorePostRoutePhysOpt` strategy, and reports LUT, flip-flop,
 DSP and block-RAM counts and the worst setup slack of the routed design.
 
+## License
+
+The repository’s original software and documentation are available under the
+[MIT License](LICENSE). `VexiiRiscv/` keeps its [own MIT license](VexiiRiscv/LICENSE).
+The third-party inputs below carry their own terms.
+
 ## Third-party inputs of the programs
 
 The programs bake their inputs into `data/` as C arrays. The source files are
