@@ -1,8 +1,11 @@
-# Draft RISC-V P in VexiiRiscv: implementation and evaluation software
+# Draft RISC-V P Extension in VexiiRiscv
 
-Marco Vogel and Lena Oden (University of Hagen),
-“Evaluating the Draft RISC-V Packed-SIMD Extension for Embedded DSP: Hardware
-Cost and Application Performance,” DATE 2027, to appear.
+Hardware implementation and bare-metal benchmark suite for our DATE 2027 paper:
+
+> Marco Vogel and Lena Oden (University of Hagen), "Evaluating the Draft RISC-V
+> Packed-SIMD Extension for Embedded DSP: Hardware Cost and Application
+> Performance," *Design, Automation and Test in Europe Conference (DATE)*,
+> 2027, to appear.
 
 ```bibtex
 @inproceedings{vogel2027packed,
@@ -15,68 +18,73 @@ Cost and Application Performance,” DATE 2027, to appear.
 }
 ```
 
-| directory | what it is |
+## Repository layout
+
+| Path | Contents |
 |---|---|
-| `VexiiRiscv/` | Our fork of the VexiiRiscv core with every RV32 and RV64 instruction of draft 0.21 of the P extension. Snapshot of the implementation measured for the paper. The original import edited a few source comments. |
-| `sw/include/riscv_packed_simd.h` | The C intrinsics header, generated from the intrinsic definitions of the draft (`P-ext-intrinsics.adoc`). |
-| `sw/common/` | Shared bare-metal harness: measured regions and report format (`bench.h`), console, linker script, and `app.mk`. |
-| `sw/kws/` | Application 1, keyword spotting: Q15 MFCC front end and int8 DS-CNN inference over four utterances. |
-| `sw/audio/` | Application 2, audio processing: one second of 48 kHz Q15 audio through a biquad equalizer, a polyphase FIR resampler to 32 kHz and a soft limiter. |
-| `sw/jpeg/` | Application 3, baseline JPEG encoding of a QVGA RGB565 image: color conversion, 8x8 DCT, quantization, scalar Huffman coding. |
-| `sw/dkernel/` | The directed Q31 FIR kernel with 64-bit accumulation that measures what the register-pair instructions deliver. |
+| `VexiiRiscv/` | Snapshot of our VexiiRiscv fork implementing all RV32 and RV64 instructions from draft 0.21 of the RISC-V P extension |
+| `sw/include/riscv_packed_simd.h` | C intrinsics header generated from the draft specification (`P-ext-intrinsics.adoc`). |
+| `sw/common/` | Shared bare-metal benchmark harness: cycle/instruction timers and report formatting (`bench.h`), console I/O, linker script, and common Make rules (`app.mk`). |
+| `sw/kws/` | Keyword spotting benchmark: Q15 MFCC front end followed by int8 DS-CNN inference over four utterances. |
+| `sw/audio/` | Audio processing pipeline: 1 s of 48 kHz Q15 audio through a biquad equalizer, a polyphase FIR resampler (to 32 kHz), and a soft limiter. |
+| `sw/jpeg/` | Baseline JPEG encoder on a QVGA RGB565 image: color conversion, 8x8 DCT, quantization, and scalar Huffman coding. |
+| `sw/dkernel/` | Directed Q31 FIR kernel with 64-bit accumulation, included to isolate the benefit of RV32 register-pair instructions. |
 
-The [maintained fork](https://github.com/vogma/VexiiRiscv/tree/rvp) is a later
-revision. Its cycle counts can differ from the paper.
+active RVP development on Vexii continues on the [`rvp` branch of our GitHub fork](https://github.com/vogma/VexiiRiscv/tree/rvp).
 
-Each program directory has its own README with the stage structure, the data
-provenance and the variant policy. Comments in the sources occasionally refer
-to generators and test trees of our development repository (`pgen/`,
-`ptest/`, `scripts/`). Those are not part of this artifact. Nothing here
-depends on them.
+Each benchmark directory under `sw/` has a README covering the pipeline
+stages, input provenance, and build variants. Source comments occasionally
+mention internal generator and test directories (`pgen/`, `ptest/`, `scripts/`)
+from our development tree. Those tools are not included here but nothing in
+this repository should depend on them.
 
-## The P implementation
+## Hardware implementation
 
-Specification: draft 0.21 as of commit `d9d8df2f` of
-<https://github.com/riscv/riscv-p-spec> (2026-09-04). The fork decodes all 446
-RV32 and all 312 RV64 mnemonics of that revision. The core is VexiiRiscv
-(<https://github.com/SpinalHDL/VexiiRiscv>, MIT), with upstream `dev` merged
-up to `cd2d042`.
+The RTL targets draft 0.21 of the P specification
+([`riscv/riscv-p-spec`](https://github.com/riscv/riscv-p-spec) at commit
+`d9d8df2f`, 2026-09-04) and decodes all 446 RV32 and 312 RV64 mnemonics from
+that revision. It is based on
+[VexiiRiscv](https://github.com/SpinalHDL/VexiiRiscv) (MIT, upstream `dev`
+through commit `cd2d042`).
 
-The P-specific plugins and instruction tables live in `VexiiRiscv/src/main/scala/vexiiriscv/execute/rvp/`
-(about 6200 lines of SpinalHDL):
+All P-extension execute units and decode tables (~6,200 lines of SpinalHDL)
+are located in `VexiiRiscv/src/main/scala/vexiiriscv/execute/rvp/`:
 
-| file | role |
+| File | Purpose |
 |---|---|
-| `RvpPluginSuite.scala` | Installs the plugins below into the execute lane. Setting `pairs` to `false` selects No pairs on RV32. It omits instructions that read or write a register pair and leaves out `RvpNarrowPlugin` and `RvpPairWritePlugin`. |
-| `RvpPackedAluPlugin.scala` | Packed add/subtract, compare, min/max, average, absolute difference and saturating add on one shared segmented adder. Also owns Zbb `zext.h` when P is on. |
-| `RvpPackedShiftPlugin.scala` | Packed shifts. |
-| `RvpSaturatingShiftPlugin.scala` | Saturating and rounding shifts, a separate datapath. |
-| `RvpMulPlugin.scala` | Packed multiply, multiply-accumulate, Q-format and widening multiplies. |
-| `RvpNarrowPlugin.scala` | Narrowing instructions. On RV32 they read a register pair and produce a single-register result. The plugin also implements RV64 narrowing. |
-| `RvpMiscPlugin.scala` | Load-immediate, funnel shifts, pack/unpack/permute and the remaining miscellany. |
-| `RvpPairWritePlugin.scala` | Stalls the lane for one cycle to write the odd half through the single integer register-file write port. The even half uses the same port in the next cycle. Dispatch holds readers of the odd half until it is available in the register file. RV32 only. |
-| `RvpDoubleWidePass.scala` | Two-pass sequencer that runs one datapath over both words of a double-wide instruction, the compute stall of the implementation section. |
-| `RvpVxsatPlugin.scala` | The sticky `vxsat` CSR. |
-| `RvpInventoryPlugin.scala` | Dumps the decoded inventory at elaboration when `RVP_INVENTORY_DUMP` is set. It adds no hardware. |
-| `kinds/`, `ops/` | Operand shapes, element widths, readout modes and the per-family instruction tables. |
+| `RvpPluginSuite.scala` | Registers the P plugins on the execute lane. Passing `pairs = false` builds the RV32 *No pairs* variant, dropping all pair-operand and pair-result instructions along with `RvpNarrowPlugin` and `RvpPairWritePlugin`. |
+| `RvpPackedAluPlugin.scala` | Packed add/sub, comparisons, min/max, averaging, absolute difference, and saturating add built around a single shared segmented adder. |
+| `RvpPackedShiftPlugin.scala` | Standard packed shifts. |
+| `RvpSaturatingShiftPlugin.scala` | Saturating and rounding shifts (separate datapath). |
+| `RvpMulPlugin.scala` | Packed multiply, multiply-accumulate, fixed-point (Q-format), and widening multiplies. |
+| `RvpNarrowPlugin.scala` | Narrowing instructions (reading a register pair into a single register on RV32; also handles RV64 narrowing). |
+| `RvpMiscPlugin.scala` | Load-immediate, funnel shifts, pack/unpack/permute, and remaining miscellaneous ops. Also covers RV32 Zbb `zext.h` (via `pack`) when P is enabled. |
+| `RvpPairWritePlugin.scala` | RV32 pair writeback over the single integer register-file write port: stalls the lane for one cycle to write the odd half first and the even half on the next cycle, while dispatch holds instructions reading the odd half until it reaches the register file. |
+| `RvpDoubleWidePass.scala` | Two-pass sequencer that steps a single-width datapath across both words of a double-wide operation (the compute stall analyzed in the paper). |
+| `RvpVxsatPlugin.scala` | Implements the sticky `vxsat` saturation CSR. |
+| `RvpInventoryPlugin.scala` | Optional elaboration-time dump of decoded P instructions when `RVP_INVENTORY_DUMP` is set; adds no hardware. |
+| `kinds/`, `ops/` | Operand shapes, element widths, readout modes, and per-family instruction tables. |
 
-Hooks in shared files: `Param.scala` adds `--with-rvp` and `--rvp-no-pairs`,
-installs the suite, and appends `Xrvp` or `XrvpNopair` to the ISA string.
-The decoder and register-file hooks add the RDS read port for destination
-operands. Full P on RV32 also adds RS3 for pair operands. No pairs keeps RDS.
-`schedule/DispatchPlugin.scala` tracks pair hazards, and `execute/Bitmanip.scala`
-selects the `zext.h` implementation. Baseline elaborates without the P suite.
+Outside `execute/rvp/`, the rvp integration touches a few core files.
+`Param.scala` adds the `--with-rvp` and `--rvp-no-pairs` flags, installs the
+plugin suite, and appends `Xrvp` or `XrvpNopair` to the ISA string. The decoder
+and integer register file gain an `RDS` read port for destination-reading
+instructions, plus a third source port (`RS3`) for pair operands under *Full P*
+on RV32 (*No pairs* keeps `RDS` only). `schedule/DispatchPlugin.scala` tracks
+register-pair hazards, and `execute/Bitmanip.scala` defers RV32 `zext.h` to P's
+`pack` instruction when P is active. Without `--with-rvp` (*Baseline*), none of
+the P plugins are elaborated.
 
-## Setting up dependencies
+## Prerequisites and external dependencies
 
-Install a JDK, sbt, Verilator and a C++ build toolchain for simulation. See
-the [VexiiRiscv tool setup](https://spinalhdl.github.io/VexiiRiscv-RTD/master/VexiiRiscv/HowToUse/index.html).
-The application measurements used Java 23, sbt 1.10.0 and Verilator 5.032.
+Running the RTL simulations requires a JDK, `sbt`, Verilator, and a C++ build
+toolchain (see the upstream
+[VexiiRiscv setup guide](https://spinalhdl.github.io/VexiiRiscv-RTD/master/VexiiRiscv/HowToUse/index.html)).
+The measurements in the paper used Java 23, sbt 1.10.0, and Verilator 5.032.
 
-VexiiRiscv builds SpinalHDL from source and links its bare-metal programs
-with a startup file from NaxSoftware. The snapshot contains no submodule
-checkouts. From the repository root, clone the dependencies at the pinned
-commits.
+This archive does not bundle Git submodules. Clone the external
+dependencies into `VexiiRiscv/ext/` at their pinned commits from the repository
+root:
 
 ```sh
 (
@@ -93,16 +101,21 @@ commits.
 )
 ```
 
-SpinalHDL is compiled by sbt on first use. NaxSoftware provides the
-`baremetal/common/start.S` for the program builds. rvls provides Scala
-sources for the testbench. The commands below disable lock-step checking,
-so no native rvls or Spike build is needed.
+`sbt` compiles SpinalHDL from source on the first run and pulls Scala testbench
+bindings from `rvls`, while the bare-metal benchmarks use
+`baremetal/common/start.S` from `NaxSoftware`. Because the simulation commands
+below disable lock-step verification (`--no-rvls-check`), you do not need to
+build the native `rvls` library or Spike.
 
-## Building the programs
+## Building the benchmarks
 
-Install xPack GNU RISC-V Embedded GCC 15.2.0 and put its `bin/` directory
-on `PATH`. The build also needs GNU Make, Python 3 and the pinned NaxSoftware
-checkout above. From the repository root, build the RV32 application ELFs.
+Compiling the benchmark ELFs requires
+[xPack GNU RISC-V Embedded GCC 15.2.0](https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack)
+(`riscv-none-elf-gcc` on `PATH`), GNU Make, Python 3, and the `NaxSoftware`
+checkout above.
+
+To build the RV32 scalar and P-intrinsics binaries for the three full
+applications from the repository root:
 
 ```sh
 (
@@ -114,22 +127,25 @@ checkout above. From the repository root, build the RV32 application ELFs.
 )
 ```
 
-`TARGET=paper27` selects the paper's ISA and ABI, `rv32imac_zba_zbb_zbs_zicsr`
-with `ilp32` at `-O3` (`rv64imac_zba_zbb_zbs_zicsr` with `lp64` for
-`XLEN=64`). `IMPL=scalar` and `IMPL=intrinsics` are built from the same
-sources. The preprocessor define `BENCH_IMPL_SCALAR` or
-`BENCH_IMPL_INTRINSICS` selects the implementation. A scalar build runs on
-all three configurations. The intrinsics variants of audio, JPEG and KWS run
-on Full P and No pairs. The RV32 FIR P schedules need Full P. GCC 15.2.0
-uses the scalar ISA in `-march`. The P intrinsics emit `.insn` and `.word`
-encodings. Build products land in `sw/<program>/build/`.
+`TARGET=paper27` builds at `-O3` for `rv32imac_zba_zbb_zbs_zicsr` / `ilp32` (or
+`rv64imac_zba_zbb_zbs_zicsr` / `lp64` with `XLEN=64`), placing build artifacts
+in `sw/<program>/build/`. Because mainline GCC 15.2.0 does not yet support
+draft P, `-march` specifies only the scalar base ISA while
+`riscv_packed_simd.h` emits P encodings directly via `.insn` and `.word`. Both
+`IMPL=scalar` and `IMPL=intrinsics` compile from the same C sources, selected
+via `BENCH_IMPL_SCALAR` or `BENCH_IMPL_INTRINSICS`. Scalar binaries run on all
+three core configurations (*Baseline*, *Full P*, and *No pairs*), and the
+intrinsics variants of `audio`, `jpeg`, and `kws` run on both *Full P* and *No
+pairs*.
 
-The FIR kernel has a scalar build and five P schedules. `k1` is the default
-P schedule and uses the header intrinsic with one accumulator pair. The
-assembly schedules in `src/fir_asm.S` are `unroll4`, `split2`, `split4` and
-`tile3`. See the [kernel README](sw/dkernel/README.md) for the status of each
-schedule. The paper’s Full P result uses `tile3`, which computes three
-outputs at a time in three register pairs.
+The directed Q31 FIR kernel (`sw/dkernel`) relies on RV32 register pairs and
+therefore requires *Full P* for its P builds. Alongside the scalar build, it
+provides five P schedules via `VARIANT=`: `k1` (the default, written in C using
+the header intrinsic with a single accumulator pair) and four hand-written
+assembly schedules in `src/fir_asm.S` (`unroll4`, `split2`, `split4`, and
+`tile3`). The paper reports `tile3` for *Full P*, computing three outputs per
+iteration across three register pairs; see
+[`sw/dkernel/README.md`](sw/dkernel/README.md) for details on each schedule.
 
 ```sh
 (
@@ -141,100 +157,110 @@ outputs at a time in three register pairs.
 )
 ```
 
-The RV32 simulator ELFs built with the commands above are byte-identical to
-the archived measurement binaries for those variants. For any build, pass
-the same make variables to `print-elf` to get its absolute path.
+Built with xPack GCC 15.2.0, the RV32 simulator ELFs from the commands above
+are byte-for-bit identical to the archived binaries measured for the paper. For
+any target, invoking `make ... print-elf` with the same variables prints the
+absolute path to the ELF.
 
-## Running a program on the simulated core
+## Running Verilator simulations
 
-The paper's host core is a single-issue VexiiRiscv with RV32IMAFC, Zba, Zbb,
-Zbs, M and U modes with 8 PMP entries, a radix-4 divider, full result bypass,
-8 KiB two-way instruction and data caches, and BTB, gshare and RAS
-prediction. Its argument string is:
+The host core evaluated in the paper is a single-issue RV32IMAFC VexiiRiscv
+with Zba/Zbb/Zbs, M/U modes (8 PMP entries), a radix-4 divider, full result
+bypass, 8 KiB 2-way set-associative L1 instruction and data caches, and
+BTB + gshare + RAS branch prediction:
 
 ```sh
 HOST="--with-mul --with-div --with-rva --with-rvf --with-rvc --with-rvZba --with-rvZbb --with-rvZbs --with-user --pmp-size 8 --div-radix 4 --allow-bypass-from 0 --with-btb --with-gshare --with-ras --with-fetch-l1 --fetch-l1-sets 64 --fetch-l1-ways 2 --with-lsu-l1 --lsu-l1-sets 64 --lsu-l1-ways 2 --with-lsu-bypass --performance-counters 0"
 ```
 
-The three configurations of the paper differ only in the P flags:
+All evaluated core configurations share `$HOST` and differ only in the P flags:
 
-| configuration | flags |
+| Configuration | Flags |
 |---|---|
-| Baseline | `$HOST` |
-| Full P | `$HOST --with-rvp` |
-| No pairs | `$HOST --with-rvp --rvp-no-pairs` |
-| RV64 (Baseline / Full P) | add `--xlen 64`. There is no RV64 No pairs because register pairs are RV32-only |
+| *Baseline* | `$HOST` |
+| *Full P* | `$HOST --with-rvp` |
+| *No pairs* | `$HOST --with-rvp --rvp-no-pairs` |
+| RV64 (*Baseline* / *Full P*) | Append `--xlen 64` (register pairs are RV32-only, so there is no RV64 *No pairs* variant) |
 
-Run `tile3` on Full P from the repository root, with `HOST` set as above.
-The first run compiles SpinalHDL and the core. Changing the core flags
-requires a new model.
+With `HOST` defined in your shell, run an ELF on the Verilator testbench from
+the repository root (shown here for `dkernel` `tile3` on *Full P*):
 
 ```sh
 ELF=$(make -s -C sw/dkernel TARGET=paper27 XLEN=32 IMPL=intrinsics VARIANT=tile3 CONSOLE=sim print-elf)
 (cd VexiiRiscv && sbt "Test/runMain vexiiriscv.tester.TestBench $HOST --with-rvp --load-elf $ELF --no-rvls-check --start-symbol _start --fail-after 8000000000")
 ```
 
-`--start-symbol _start` is required because the programs link above a 2 KiB
-boot-stub reserve. `--fail-after` counts simulation time units, ten per
-cycle. Intrinsics ELFs need a P configuration. P encodings trap on Baseline.
-Main memory answers without delay, as stated in the paper.
+The first invocation compiles SpinalHDL, elaborates the RTL, and builds the
+Verilator simulator. Changing any core configuration flag will trigger a fresh
+elaboration and Verilator build. A few notes on the simulation setup:
 
-The program prints one line per measured stage and a sentinel:
+- `--start-symbol _start` is needed because the linker script reserves 2 KiB
+  at the base of RAM for a boot stub.
+- `--fail-after` is given in simulation time units (10 units per clock cycle).
+- Backing main memory responds with zero latency, matching the paper.
+- Running a binary containing P encodings on *Baseline* (or pair instructions
+  on *No pairs*) traps with an illegal-instruction exception.
 
-```
+Each program prints per-stage cycle and retired-instruction counts, verifies
+output CRCs against reference values, and ends with `BENCH: DONE` (or
+`BENCH: FAIL` on mismatch), after which the simulator terminates at `pass` or
+`fail`:
+
+```text
 BENCH <stage> cycles=<n> instret=<n> iters=<n>
 CHECK <stage> ok crc=<hex>
 BENCH: DONE
 ```
 
-The program prints `BENCH: DONE` when all checks pass and `BENCH: FAIL`
-when a check fails. The simulator exits when the program reaches `pass` or
-`fail`. The cycle counts are the `mcycle` difference over each stage and
-exclude initialization, output checks and reporting. Speedup is the scalar
-cycle count on Baseline divided by the cycle count of the variant. The RV32
-totals over all stages the paper is built on:
+Cycle counts are `mcycle` differences taken around each compute stage and
+exclude initialization, CRC checks, and console output. Speedups divide the
+scalar cycle count on *Baseline* by the cycle count of the P variant. For
+reference, the total RV32 cycle counts summed across all measured stages in the
+paper are:
 
-| program | scalar on Baseline | P variant on Full P | speedup |
+| Benchmark | Scalar (*Baseline*) | P variant (*Full P*) | Speedup |
 |---|---:|---:|---:|
-| audio | 16 045 215 | 7 942 625 | 2.02x |
-| jpeg | 14 356 631 | 10 257 264 | 1.40x |
-| kws | 234 952 825 | 100 600 972 | 2.34x |
-| dkernel `tile3` | 1 556 440 | 575 156 | 2.71x |
+| `audio` | 16,045,215 | 7,942,625 | 2.02x |
+| `jpeg` | 14,356,631 | 10,257,264 | 1.40x |
+| `kws` | 234,952,825 | 100,600,972 | 2.34x |
+| `dkernel` (`tile3`) | 1,556,440 | 575,156 | 2.71x |
 
+## Generating RTL for FPGA synthesis
 
-## Generating RTL for the FPGA evaluation
-
-Generate the MicroSoc system (core, 64 KiB on-chip RAM, CLINT, PLIC, UART)
-for one configuration from the repository root, with `HOST` set as above.
+To generate Verilog for the `MicroSoc` system evaluated on FPGA (core, 64 KiB
+on-chip RAM, CLINT, PLIC, and UART), run `MicroSocGen` from the repository root
+with `HOST` set as above:
 
 ```sh
 (cd VexiiRiscv && sbt "runMain vexiiriscv.soc.micro.MicroSocGen $HOST --with-rvp --jtag-tap false --system-frequency 100000000 --ram-bytes 65536")
 ```
 
-Omit `--with-rvp` for Baseline and add `--rvp-no-pairs` for No pairs. The
-paper implemented the three designs with Vivado 2025.2 for the Arty A7-100T
-(`xc7a100tcsg324-1`) with a 10 ns clock constraint on the system clock, the
-`Performance_ExplorePostRoutePhysOpt` strategy, and reports LUT, flip-flop,
-DSP and block-RAM counts and the worst setup slack of the routed design.
-Apply the board pin and clock constraints in your Vivado project. The command
-above generates the RTL. The paper’s Vivado project and constraint files
-are separate from this artifact.
+Omit `--with-rvp` for *Baseline*, or append `--rvp-no-pairs` for *No pairs*.
 
-## License
+For the paper, the three configurations were synthesized and routed in Vivado
+2025.2 targeting an Arty A7-100T (`xc7a100tcsg324-1`) with a 10 ns system clock
+constraint and the `Performance_ExplorePostRoutePhysOpt` strategy to obtain
+routed LUT, flip-flop, DSP, and BRAM counts as well as worst setup slack. Only
+RTL generation is included here; to run synthesis yourself, import the
+generated Verilog into a Vivado project with your own board pin and clock
+constraints.
 
-The repository’s original software and documentation are available under the
-[MIT License](LICENSE). `VexiiRiscv/` keeps its [own MIT license](VexiiRiscv/LICENSE).
-The third-party inputs below carry their own terms.
+## License and third-party data
 
-## Third-party inputs of the programs
+Original software and documentation in this repository are licensed under the
+[MIT License](LICENSE), while `VexiiRiscv/` retains its upstream
+[MIT license](VexiiRiscv/LICENSE).
 
-The programs bake their inputs into `data/` as C arrays. The source files are
-not included. Each `data/README.md` records where they come from, their
-hashes and the exact extraction, and `host/` holds the generators.
+Benchmark inputs are compiled into the programs as C arrays under each
+benchmark's `data/` directory rather than shipping raw audio, image, or model
+files. Each `data/README.md` records the upstream source, hashes, and
+extraction steps (with conversion scripts in `host/`), and those inputs carry
+their own licenses:
 
-- [KWS inputs](sw/kws/data/README.md). MLPerf Tiny DS-CNN keyword-spotting
-  model (Apache-2.0) and four Google Speech Commands v0.02 clips (CC BY 4.0).
-- [Audio input](sw/audio/data/README.md). A one-second mono excerpt of
-  *pona o tawa kulupu* by Jan Ke Tami (CC BY 4.0).
-- [JPEG input](sw/jpeg/data/README.md). A 1911 photograph by Sergei
-  Prokudin-Gorsky (public domain).
+- [Keyword spotting (`sw/kws/data/`)](sw/kws/data/README.md): MLPerf Tiny
+  DS-CNN keyword-spotting model (Apache-2.0) and four clips from Google Speech
+  Commands v0.02 (CC BY 4.0).
+- [Audio pipeline (`sw/audio/data/`)](sw/audio/data/README.md): One-second mono
+  excerpt of *pona o tawa kulupu* by Jan Ke Tami (CC BY 4.0).
+- [JPEG encoder (`sw/jpeg/data/`)](sw/jpeg/data/README.md): 1911 photograph by
+  Sergei Prokudin-Gorsky (public domain).
