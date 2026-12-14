@@ -90,7 +90,7 @@ EOF
 passwd
 
 # Change hostname
-echo miaou > /etc/hostname
+echo riscv-board > /etc/hostname
 
 # Set up fstab
 cat > /etc/fstab <<EOF

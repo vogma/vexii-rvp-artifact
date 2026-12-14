@@ -12,10 +12,9 @@ The one tricky thing with alpine linux is that the image you can download genera
 ## Image setup 
 
 ```bash
-cd /media/rawrr/rootfs
-sudo rm -rf *
-sudo tar xpvf /media/data2/download/alpine-minirootfs-3.20.1-riscv64.tar.gz --xattrs-include='*.*' --numeric-owner
-sudo chroot /media/rawrr/rootfs /bin/ash
+mkdir alpine-rootfs
+sudo tar xpvf alpine-minirootfs-3.20.1-riscv64.tar.gz -C alpine-rootfs --xattrs-include='*.*' --numeric-owner
+sudo chroot alpine-rootfs /bin/ash
 
 echo -e 'nameserver 8.8.8.8\nnameserver 2620:0:ccc::2' > ${chroot_dir}/etc/resolv.conf	
 apk update
