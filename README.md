@@ -1,18 +1,32 @@
 # Draft RISC-V P in VexiiRiscv: implementation and evaluation software
 
-Anonymous artifact for the DATE 2027 submission *Evaluating the Draft RISC-V
-Packed-SIMD Extension for Embedded DSP: Hardware Cost and Application
-Performance*.
+Marco Vogel and Lena Oden (University of Hagen),
+“Evaluating the Draft RISC-V Packed-SIMD Extension for Embedded DSP: Hardware
+Cost and Application Performance,” DATE 2027, to appear.
+
+```bibtex
+@inproceedings{vogel2027packed,
+  author    = {Vogel, Marco and Oden, Lena},
+  title     = {Evaluating the Draft {RISC-V} Packed-{SIMD} Extension for
+               Embedded {DSP}: Hardware Cost and Application Performance},
+  booktitle = {2027 Design, Automation and Test in Europe Conference (DATE)},
+  year      = {2027},
+  note      = {To appear}
+}
+```
 
 | directory | what it is |
 |---|---|
-| `VexiiRiscv/` | Our fork of the VexiiRiscv core with every RV32 and RV64 instruction of draft 0.21 of the P extension. Snapshot of the exact revision the paper's numbers were measured with. The git history was removed for double-blind review. |
+| `VexiiRiscv/` | Our fork of the VexiiRiscv core with every RV32 and RV64 instruction of draft 0.21 of the P extension. Snapshot of the exact revision measured for the paper. |
 | `sw/include/riscv_packed_simd.h` | The C intrinsics header, generated from the intrinsic definitions of the draft (`P-ext-intrinsics.adoc`). |
 | `sw/common/` | Shared bare-metal harness: measured regions and report format (`bench.h`), console, linker script, and `app.mk`. |
 | `sw/kws/` | Application 1, keyword spotting: Q15 MFCC front end and int8 DS-CNN inference over four utterances. |
 | `sw/audio/` | Application 2, audio processing: one second of 48 kHz Q15 audio through a biquad equalizer, a polyphase FIR resampler to 32 kHz and a soft limiter. |
 | `sw/jpeg/` | Application 3, baseline JPEG encoding of a QVGA RGB565 image: color conversion, 8x8 DCT, quantization, scalar Huffman coding. |
 | `sw/dkernel/` | The directed Q31 FIR kernel with 64-bit accumulation that measures what the register-pair instructions deliver. |
+
+The [maintained fork](https://github.com/vogma/VexiiRiscv/tree/rvp) is a later
+revision. Its cycle counts can differ from the paper.
 
 Each program directory has its own README with the stage structure, the data
 provenance and the variant policy. Comments in the sources occasionally refer
