@@ -6,13 +6,9 @@ audio → four-section biquad EQ → 2:3 polyphase FIR resampler → soft limite
 This app showcases `pmqacc`/`pmulq` fractional arithmetic, `pm2add` FIR dot
 products, and packed clipping.
 
-**Status: scalar + intrinsics pipeline implemented (2026-08-25).** Real input
-baked (CC BY 4.0 music, see `data/README.md`), coefficients and host goldens
-generated, and the three stages implemented for scalar and RVP intrinsics.
-There is deliberately **no SWAR variant**: every kernel is a chain of
-dependent 16×16 MACs (or a serial envelope recursion), for which no honest
-32-bit SWAR trick exists — `IMPL=swar` compiles the scalar path, and the
-kernel table reports scalar as the best scalar baseline for these rows.
+All three stages have scalar and intrinsics paths. `IMPL=swar` selects the
+scalar path. The paper compares the scalar build on Baseline with the
+intrinsics build on Full P and No pairs.
 
 ## Layout
 
@@ -143,11 +139,5 @@ the same program comfortably below `sw/common/app256k.ld` for RV32 and RV64.
    `pm2adda.hx`, `pmulqr.h`, `sati`); scalar/swar binaries verified to
    contain zero P opcodes (23 P encodings in each intrinsics build). SWAR
    intentionally has no separate path (see Status above).
-5. Verilator matrix (`scripts/run-bench-sim.sh audio …`): scalar on `RVP=0`
-   / `RVP=1` (parity) and intrinsics, both XLENs — run before the board
-   batch. The Q15 FIR and biquad kernel-table rows reuse these stage
-   implementations.
-
-Target constraints are the same as KWS: freestanding/no libc, no FPU, Zmmul but
-no divider, and draft-P instructions only through `riscv_packed_simd.h` inside
-the intrinsics guard.
+The paper uses the freestanding `TARGET=paper27` build. The host includes
+the M extension and a divider. The program uses integer arithmetic.

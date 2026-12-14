@@ -42,31 +42,30 @@ RV32 and all 312 RV64 mnemonics of that revision. The core is VexiiRiscv
 (<https://github.com/SpinalHDL/VexiiRiscv>, MIT), with upstream `dev` merged
 up to `cd2d042`.
 
-Everything P-specific lives in `VexiiRiscv/src/main/scala/vexiiriscv/execute/rvp/`
+The P-specific plugins and instruction tables live in `VexiiRiscv/src/main/scala/vexiiriscv/execute/rvp/`
 (about 6200 lines of SpinalHDL):
 
 | file | role |
 |---|---|
-| `RvpPluginSuite.scala` | Installs the plugins below into the execute lane. Its `pairs` flag elaborates the paper's *No pairs* configuration: pair-operand and pair-result instructions are not decoded, and `RvpNarrowPlugin` and `RvpPairWritePlugin` are not installed. |
+| `RvpPluginSuite.scala` | Installs the plugins below into the execute lane. Setting `pairs` to `false` selects No pairs on RV32. It omits instructions that read or write a register pair and leaves out `RvpNarrowPlugin` and `RvpPairWritePlugin`. |
 | `RvpPackedAluPlugin.scala` | Packed add/subtract, compare, min/max, average, absolute difference and saturating add on one shared segmented adder. Also owns Zbb `zext.h` when P is on. |
 | `RvpPackedShiftPlugin.scala` | Packed shifts. |
 | `RvpSaturatingShiftPlugin.scala` | Saturating and rounding shifts, a separate datapath. |
 | `RvpMulPlugin.scala` | Packed multiply, multiply-accumulate, Q-format and widening multiplies. |
-| `RvpNarrowPlugin.scala` | Narrowing instructions (pair source, single-register result). RV32 only. |
+| `RvpNarrowPlugin.scala` | Narrowing instructions. On RV32 they read a register pair and produce a single-register result. The plugin also implements RV64 narrowing. |
 | `RvpMiscPlugin.scala` | Load-immediate, funnel shifts, pack/unpack/permute and the remaining miscellany. |
-| `RvpPairWritePlugin.scala` | Writes the odd half of a register pair through a second write port, adds the pair hazard term to dispatch, and holds the lane for the one-cycle write stall. RV32 only. |
+| `RvpPairWritePlugin.scala` | Stalls the lane for one cycle to write the odd half through the single integer register-file write port. The even half uses the same port in the next cycle. Dispatch holds readers of the odd half until it is available in the register file. RV32 only. |
 | `RvpDoubleWidePass.scala` | Two-pass sequencer that runs one datapath over both words of a double-wide instruction, the compute stall of the implementation section. |
 | `RvpVxsatPlugin.scala` | The sticky `vxsat` CSR. |
-| `RvpInventoryPlugin.scala` | Elaboration-time dump of the decoded inventory. No hardware. |
+| `RvpInventoryPlugin.scala` | Dumps the decoded inventory at elaboration when `RVP_INVENTORY_DUMP` is set. It adds no hardware. |
 | `kinds/`, `ops/` | Operand shapes, element widths, readout modes and the per-family instruction tables. |
 
 Hooks in shared files: `Param.scala` adds `--with-rvp` and `--rvp-no-pairs`,
 installs the suite, and appends `Xrvp` or `XrvpNopair` to the ISA string.
-`riscv/RegFile.scala`, `schedule/DispatchPlugin.scala`,
-`decode/DecoderPlugin.scala`, `riscv/MicroOp.scala` and `execute/Bitmanip.scala`
-carry the additional integer read ports (RS3 and the destination read RDS),
-the pair hazard, and the decode and `zext.h` hooks. Without `--with-rvp` no
-P plugin is installed and the core elaborates as before.
+The decoder and register-file hooks add the RDS read port for destination
+operands. Full P on RV32 also adds RS3 for pair operands. No pairs keeps RDS.
+`schedule/DispatchPlugin.scala` tracks pair hazards, and `execute/Bitmanip.scala`
+selects the `zext.h` implementation. Baseline elaborates without the P suite.
 
 ## Building the core and the simulator
 
@@ -107,8 +106,10 @@ make -s -C sw/audio TARGET=paper27 XLEN=32 IMPL=intrinsics CONSOLE=sim print-elf
 with `ilp32` at `-O3` (`rv64imac_zba_zbb_zbs_zicsr` with `lp64` for
 `XLEN=64`). `IMPL=scalar` and `IMPL=intrinsics` are built from the same
 sources. The preprocessor define `BENCH_IMPL_SCALAR` or
-`BENCH_IMPL_INTRINSICS` selects the implementation. A scalar build contains no
-P instruction and runs on every configuration. No released compiler knows
+`BENCH_IMPL_INTRINSICS` selects the implementation. A scalar build contains no P instruction and runs on all three
+configurations. The intrinsics variants of audio, JPEG and KWS run on both
+Full P and No pairs. The RV32 FIR intrinsics and assembly schedules need
+Full P. No released compiler knows
 draft P, so `-march` never contains `p`. The header emits `.insn` and `.word`
 encodings. Build products land in `sw/<program>/build/`.
 
@@ -166,13 +167,14 @@ CHECK <stage> ok crc=<hex>
 BENCH: DONE
 ```
 
-`BENCH: DONE` ends the simulation as a success. Any failed `CHECK` ends it as
-a failure. The cycle counts are the `mcycle` difference over each stage and
+The program prints `BENCH: DONE` when all checks pass and `BENCH: FAIL`
+when a check fails. The simulator exits when the program reaches `pass` or
+`fail`. The cycle counts are the `mcycle` difference over each stage and
 exclude initialization, output checks and reporting. Speedup is the scalar
 cycle count on Baseline divided by the cycle count of the variant. The RV32
 totals over all stages the paper is built on:
 
-| program | scalar on Baseline | intrinsics on Full P | speedup |
+| program | scalar on Baseline | P variant on Full P | speedup |
 |---|---:|---:|---:|
 | audio | 16 045 215 | 7 942 625 | 2.02x |
 | jpeg | 14 356 631 | 10 257 264 | 1.40x |

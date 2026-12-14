@@ -55,7 +55,8 @@ make -C sw/jpeg/host jpg            # write jpeg_host.jpg and validate it
 ```
 
 `XLEN=32|64 IMPL=scalar|swar|intrinsics CONSOLE=sim|uart` follows the shared
-app contract. UART builds set `JPEG_EMIT_JPG=1`; simulation leaves it off so a
+app contract. `IMPL=swar` selects the scalar path. The paper compares the
+scalar build on Baseline with the intrinsics build on Full P and No pairs. UART builds set `JPEG_EMIT_JPG=1`; simulation leaves it off so a
 benchmark run does not hex-print 26 KiB unless asked. The setting is part of
 the artifact path, so this is safe:
 

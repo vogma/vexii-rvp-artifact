@@ -1,16 +1,9 @@
 # KWS — int8 keyword spotting (BENCH app 1)
 
-Pipeline: 1 s raw audio → Q15 MFCC
-(FFT + mel + DCT) → DS-CNN-S int8 inference → label. Headline metric:
-**inferences/s**. This app showcases the `pm4adda` dot-product-accumulate
-family, `pmax` ReLU and clip requantize; the MFCC front end exercises the
-Q15 family and is where the radix-2 FFT kernel row comes from.
-
-**Status: scalar pipeline complete (steps 1–3).** Data prep, the Q15 MFCC
-front end and the int8 DS-CNN stack are implemented and bit-exact between
-host and target builds; all four baked utterances classify correctly and
-CRC-check against the host goldens. Next: step 4 (SWAR/intrinsics
-variants).
+The program computes Q15 MFCC features from one second of audio and classifies
+four utterances with the int8 DS-CNN-S model. The packed inference path uses
+`pm4adda.b` for convolution. In the MFCC front end, the intrinsics build uses
+packed instructions for windowing. The FFT, mel sums and DCT stay scalar.
 
 ## Layout
 
@@ -46,21 +39,13 @@ scripts/run-bench-sim.sh kws              # build + run in Verilator (scalar)
 # running the ELF on the simulated core: see the top-level README.md
 ```
 
-Verilator cycles are bit-identical to silicon (cacheless core, on-chip RAM),
-so everything is developed and measured against the sim;
-board runs confirm.
-
 ### Variant policy
 
-- `IMPL=scalar` — portable C, `-O3`. **Must contain zero draft-P
-  instructions** (it runs on the baseline bitstream, where P opcodes trap).
-  Only `#ifdef BENCH_IMPL_INTRINSICS` code may touch `riscv_packed_simd.h`.
-- `IMPL=swar` — scalar plus well-known 32/64-bit in-register tricks where
-  honest ones exist for a stage; the faster of scalar/swar is the reported
-  baseline. Falls back to the scalar code path until a trick is added.
-- `IMPL=intrinsics` — RVP via `sw/include/riscv_packed_simd.h`.
+`IMPL=scalar` uses portable C at `-O3` and runs on Baseline, Full P and No
+pairs. `IMPL=intrinsics` uses `sw/include/riscv_packed_simd.h` and runs on
+Full P and No pairs. `IMPL=swar` selects the scalar code path. The paper
+uses the scalar build on Baseline as its reference.
 
-All variants must be **bit-exact** (identical Q15 rounding/saturation
-semantics): every stage output is CRC-checked against the host golden, and
-the scalar binary must be cycle-identical on baseline and RVP bitstreams
-(parity control).
+The program checks each utterance’s feature and logit CRCs and predicted
+label against the host goldens. The paper reports cycles measured in
+Verilator on the cached host described in the top-level README.

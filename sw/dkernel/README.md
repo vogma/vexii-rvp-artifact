@@ -23,7 +23,9 @@ A directed instruction-stream probe measured
 a bare `wmacc` stream at 5.33 / 4.25 / 3.75 steady-state cycles per op over
 one, two and four destination pairs. That is not a filter speedup: a kernel
 also pays for loads, for combining the partial sums and for loop overhead.
-These variants put the question to a real kernel.
+The probe counted cycles without checking results. The archived kernel runs
+failed the output CRC for `unroll4` and `split2`. Treat those schedules as
+experimental. The paper uses `tile3` for the Full P result.
 
 | `VARIANT` | Accumulator pairs | Tap loop | Source |
 |---|---:|---|---|
@@ -47,9 +49,8 @@ window with the tap loop unrolled ×3.
 
 Regrouping the sum is bit-exact, not approximate: the generator's gain
 bound means the int64 accumulator cannot wrap, so integer addition stays
-associative and every variant must reproduce CRC-32 `ee8441bc`. Each schedule
-was checked against the golden output in Python before it was written in
-assembly, and `bench_check_crc` is the acceptance test on the target.
+associative. On the target, `bench_check_crc` tests the output against
+CRC-32 `ee8441bc`.
 
 ### Encodings and audit
 
